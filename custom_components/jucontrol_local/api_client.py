@@ -45,15 +45,17 @@ def int_to_hex_msb(value: int, num_bytes: int) -> str:
     return value.to_bytes(num_bytes, byteorder="big").hex().upper()
 
 
-def parse_version(hex_str: str) -> str:
-    """Parse 3-byte SW version hex to readable string.
+def parse_version(hex_str: str, is_isoft_pro: bool = False) -> str:
+    """Parse a 3-byte software version to a readable string.
 
-    Format: byte0=minor_char, byte1=major_minor, byte2=major
-    Example: 6b1502 -> 2.21k
+    Most devices encode byte0 as a letter suffix. i-soft PRO variants encode
+    byte0 as the numeric patch version instead.
     """
     b = bytes.fromhex(hex_str[:6])
     major = b[2]
     minor = b[1]
+    if is_isoft_pro:
+        return f"{major}.{minor}.{b[0]}"
     patch_char = chr(b[0]) if 0x20 <= b[0] <= 0x7E else ""
     return f"{major}.{minor}{patch_char}"
 
@@ -239,10 +241,12 @@ class JudoApiClient:
         data = await self.send_command("06", "00")
         return parse_int_lsb(data, 4) if data else 0
 
-    async def get_sw_version(self) -> str:
+    async def get_sw_version(self, is_isoft_pro: bool = False) -> str:
         """Read software version (cmd 0x01)."""
         data = await self.send_command("01", "00")
-        return parse_version(data) if data and len(data) >= 6 else "unknown"
+        if not data or len(data) < 6:
+            return "unknown"
+        return parse_version(data, is_isoft_pro)
 
     async def get_commissioning_date(self, is_unix: bool = False) -> str | None:
         """Read commissioning date (cmd 0x0E)."""
