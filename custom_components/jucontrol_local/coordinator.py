@@ -67,7 +67,9 @@ class JudoDataCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Fetch data that doesn't change (serial, version, etc.)."""
         try:
             self.device_number = await self.client.get_device_number()
-            self.sw_version = await self.client.get_sw_version()
+            self.sw_version = await self.client.get_sw_version(
+                is_isoft_pro=self.device_family == DeviceFamily.ISOFT_PRO
+            )
 
             is_unix = self.device_family in (
                 DeviceFamily.ZEWA,
