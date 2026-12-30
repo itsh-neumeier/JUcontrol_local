@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from typing import Any
 
 import aiohttp
@@ -14,6 +15,9 @@ _LOGGER = logging.getLogger(__name__)
 _HEX_PATTERN = re.compile(r"^[0-9a-fA-F]*$")
 _CONNECT_TIMEOUT = 10
 _READ_TIMEOUT = 15
+_PRO_COMMAND_INTERVAL = 1.0
+# Both device codes identify the i-soft PRO.
+_PACED_DEVICE_TYPES = {0x4B, 0x58}
 
 
 def _validate_hex(value: str) -> str:
@@ -163,15 +167,24 @@ class JudoApiClient:
         username: str,
         password: str,
         session: aiohttp.ClientSession,
+        *,
+        device_type: int = 0,
     ) -> None:
         """Initialize the API client."""
         self._host = host
         self._auth = aiohttp.BasicAuth(username, password)
         self._session = session
         self._base_url = f"http://{host}"
+        self._command_lock = asyncio.Lock()
+        self._set_device_type(device_type)
         self._timeout = aiohttp.ClientTimeout(
             connect=_CONNECT_TIMEOUT, total=_READ_TIMEOUT
         )
+
+    def _set_device_type(self, device_type: int) -> None:
+        # Discovery or the preceding setup flow may just have contacted the device.
+        self._pace_commands = device_type in _PACED_DEVICE_TYPES
+        self._next_command_at = time.monotonic() + _PRO_COMMAND_INTERVAL
 
     @property
     def host(self) -> str:
@@ -200,6 +213,22 @@ class JudoApiClient:
         url = f"{self._base_url}/api/rest/{command_hex}{data_hex}"
         _LOGGER.debug("Sending command: GET %s", url)
 
+        if not self._pace_commands:
+            return await self._request(url)
+
+        # The i-soft PRO can return HTTP 400 when a new connection follows
+        # the previous request too closely. Serialize polls and controls.
+        async with self._command_lock:
+            delay = self._next_command_at - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            try:
+                return await self._request(url)
+            finally:
+                self._next_command_at = time.monotonic() + _PRO_COMMAND_INTERVAL
+
+    async def _request(self, url: str) -> str:
+        """Send one request and translate transport errors."""
         try:
             async with self._session.get(
                 url, auth=self._auth, timeout=self._timeout
@@ -232,7 +261,9 @@ class JudoApiClient:
     async def get_device_type(self) -> int:
         """Read device type (cmd 0xFF)."""
         data = await self.send_command("FF", "00")
-        return int(data, 16) if data else 0
+        device_type = int(data, 16) if data else 0
+        self._set_device_type(device_type)
+        return device_type
 
     async def get_device_number(self) -> int:
         """Read device serial number (cmd 0x06)."""
