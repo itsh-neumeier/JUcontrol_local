@@ -35,14 +35,15 @@ _DAY_VALUE_ENTITIES = {
 async def async_setup_entry(hass: HomeAssistant, entry: JudoConfigEntry) -> bool:
     """Set up JUcontrol local from a config entry."""
     session = async_get_clientsession(hass)
+    device_type = entry.data.get("device_type", 0)
     client = JudoApiClient(
         host=entry.data[CONF_HOST],
         username=entry.data[CONF_USERNAME],
         password=entry.data[CONF_PASSWORD],
         session=session,
+        device_type=device_type,
     )
 
-    device_type = entry.data.get("device_type", 0)
     scan_interval = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
 
     # Check for options flow override
