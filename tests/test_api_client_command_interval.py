@@ -41,7 +41,8 @@ class CommandIntervalTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(starts[1] - ends[0], interval - 0.001)
 
     async def test_discovery_paces_the_following_serial_read(self) -> None:
-        for device_type in ("4B", "58", "33"):
+        cases = (("4B", True), ("58", True), ("4C", True), ("33", False), ("00", False))
+        for device_type, paced in cases:
             with self.subTest(device_type=device_type):
                 client = api_client.JudoApiClient("device", "user", "pw", Mock())
                 responses = AsyncMock(side_effect=[device_type, "01000000"])
@@ -51,8 +52,8 @@ class CommandIntervalTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await client.get_device_type(), int(device_type, 16))
                     wait.assert_not_awaited()
                     self.assertEqual(await client.get_device_number(), 1)
-                if device_type == "33":
-                    wait.assert_not_awaited()
-                else:
+                if paced:
                     wait.assert_awaited_once()
                     self.assertGreater(wait.await_args.args[0], 0)
+                else:
+                    wait.assert_not_awaited()

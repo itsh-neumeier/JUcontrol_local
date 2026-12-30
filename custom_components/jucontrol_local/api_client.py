@@ -10,14 +10,14 @@ from typing import Any
 
 import aiohttp
 
+from .device_types import DeviceFamily, get_device_info
+
 _LOGGER = logging.getLogger(__name__)
 
 _HEX_PATTERN = re.compile(r"^[0-9a-fA-F]*$")
 _CONNECT_TIMEOUT = 10
 _READ_TIMEOUT = 15
 _PRO_COMMAND_INTERVAL = 1.0
-# Both device codes identify the i-soft PRO.
-_PACED_DEVICE_TYPES = {0x4B, 0x58}
 
 
 def _validate_hex(value: str) -> str:
@@ -183,7 +183,8 @@ class JudoApiClient:
 
     def _set_device_type(self, device_type: int) -> None:
         # Discovery or the preceding setup flow may just have contacted the device.
-        self._pace_commands = device_type in _PACED_DEVICE_TYPES
+        info = get_device_info(device_type)
+        self._pace_commands = info is not None and info.family == DeviceFamily.ISOFT_PRO
         self._next_command_at = time.monotonic() + _PRO_COMMAND_INTERVAL
 
     @property
